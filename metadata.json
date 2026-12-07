@@ -1,0 +1,6 @@
+{
+  "name": "Kişisel Finans ve Karar Destek Sistemi (KDS)",
+  "description": "Endüstri Mühendisliği bitirme projesi kapsamında geliştirilen Pareto analizi, İstatistiksel Proses Kontrolü (SPC), hareketli ortalama tahminleme ve doğrusal optimizasyon tabanlı Kişisel Finans ve Karar Destek Sistemi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
