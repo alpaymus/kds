@@ -15,6 +15,7 @@ import {
   formatPercent,
   formatTRY,
   getCurrentMonthKey,
+  parseTurkishAmount,
   solveOptimalBudgetLP,
 } from '../utils/analytics';
 import { Transaction } from '../types/finance';
@@ -68,8 +69,8 @@ export const BudgetOptimizerTab: React.FC<BudgetOptimizerTabProps> = ({
   const handleCalculate = (e: React.FormEvent) => {
     e.preventDefault();
     setInputError(null);
-    const val = Number(targetInput.replace(',', '.').trim());
-    if (Number.isNaN(val) || val < 0) {
+    const val = parseTurkishAmount(targetInput);
+    if (val === null || val < 0) {
       setInputError('Lütfen 0 veya pozitif geçerli bir tasarruf tutarı giriniz.');
       return;
     }
@@ -115,9 +116,8 @@ export const BudgetOptimizerTab: React.FC<BudgetOptimizerTabProps> = ({
               <div className="relative">
                 <input
                   id="target-savings-input"
-                  type="number"
-                  min="0"
-                  step="100"
+                  type="text"
+                  inputMode="decimal"
                   value={targetInput}
                   onChange={(e) => {
                     setTargetInput(e.target.value);
@@ -331,7 +331,7 @@ export const BudgetOptimizerTab: React.FC<BudgetOptimizerTabProps> = ({
                     >
                       {row.recommendedCut > 0
                         ? `-${formatTRY(row.recommendedCut)} (${formatPercent(cutShare, 0)})`
-                        : '0 ₺'}
+                        : formatTRY(0)}
                     </td>
                   </tr>
                 );

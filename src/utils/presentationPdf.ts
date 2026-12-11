@@ -1,10 +1,25 @@
 import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import PDFDocument from 'pdfkit';
 
-const FONT_REGULAR = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
-const FONT_BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
-const FONT_MONO = '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf';
-const FONT_MONO_BOLD = '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Bold.ttf';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function resolveFontPath(fileName: string): string | null {
+  const candidates = [
+    path.resolve(__dirname, '../assets/fonts', fileName),
+    path.resolve(process.cwd(), 'src/assets/fonts', fileName),
+    path.resolve(process.cwd(), 'dist/src/assets/fonts', fileName),
+    path.resolve('/usr/share/fonts/truetype/dejavu', fileName),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
 
 const PAGE_W = 960;
 const PAGE_H = 540;
@@ -29,23 +44,28 @@ const COLORS = {
 };
 
 function registerFonts(doc: PDFKit.PDFDocument) {
-  const hasDejaVu = fs.existsSync(FONT_REGULAR) && fs.existsSync(FONT_BOLD);
-  const hasMono = fs.existsSync(FONT_MONO) && fs.existsSync(FONT_MONO_BOLD);
+  const sansRegular = resolveFontPath('DejaVuSans.ttf');
+  const sansBold = resolveFontPath('DejaVuSans-Bold.ttf');
+  const monoRegular = resolveFontPath('DejaVuSansMono.ttf');
+  const monoBold = resolveFontPath('DejaVuSansMono-Bold.ttf');
 
-  if (hasDejaVu) {
-    doc.registerFont('Sans', FONT_REGULAR);
-    doc.registerFont('Sans-Bold', FONT_BOLD);
+  const hasSans = Boolean(sansRegular && sansBold);
+  const hasMono = Boolean(monoRegular && monoBold);
+
+  if (sansRegular && sansBold) {
+    doc.registerFont('Sans', sansRegular);
+    doc.registerFont('Sans-Bold', sansBold);
   }
-  if (hasMono) {
-    doc.registerFont('Mono', FONT_MONO);
-    doc.registerFont('Mono-Bold', FONT_MONO_BOLD);
+  if (monoRegular && monoBold) {
+    doc.registerFont('Mono', monoRegular);
+    doc.registerFont('Mono-Bold', monoBold);
   }
 
   return {
-    sans: hasDejaVu ? 'Sans' : 'Helvetica',
-    sansBold: hasDejaVu ? 'Sans-Bold' : 'Helvetica-Bold',
-    mono: hasMono ? 'Mono' : hasDejaVu ? 'Sans' : 'Courier',
-    monoBold: hasMono ? 'Mono-Bold' : hasDejaVu ? 'Sans-Bold' : 'Courier-Bold',
+    sans: hasSans ? 'Sans' : 'Helvetica',
+    sansBold: hasSans ? 'Sans-Bold' : 'Helvetica-Bold',
+    mono: hasMono ? 'Mono' : hasSans ? 'Sans' : 'Courier',
+    monoBold: hasMono ? 'Mono-Bold' : hasSans ? 'Sans-Bold' : 'Courier-Bold',
   };
 }
 
@@ -70,7 +90,7 @@ function drawSlideChrome(
     .font(fonts.sansBold)
     .fontSize(10)
     .fillColor(COLORS.navy)
-    .text(sectionLabel.toUpperCase(), 48, 28, { width: PAGE_W - 96 });
+    .text(sectionLabel.toLocaleUpperCase('tr-TR'), 48, 28, { width: PAGE_W - 96 });
 
   // Main slide title
   doc

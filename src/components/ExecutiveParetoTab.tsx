@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   CartesianGrid,
@@ -11,7 +11,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Calendar, Lightbulb, TrendingDown, TrendingUp } from 'lucide-react';
+import {
+  Calendar,
+  ChevronRight,
+  Lightbulb,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from 'lucide-react';
 import {
   computeExecutiveSummary,
   formatMonthLabel,
@@ -81,6 +88,12 @@ const ParetoTooltip: React.FC<CustomTooltipProps> = ({ active, payload }) => {
   );
 };
 
+function formatDateDMY(isoDate: string): string {
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return isoDate;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
 export const ExecutiveParetoTab: React.FC<ExecutiveParetoTabProps> = ({
   transactions,
   availableMonths,
@@ -88,11 +101,49 @@ export const ExecutiveParetoTab: React.FC<ExecutiveParetoTabProps> = ({
   onSelectPeriod,
   onOpenAiCoach,
 }) => {
+  const [activeListModal, setActiveListModal] = useState<'Gelir' | 'Gider' | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!activeListModal) return;
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setActiveListModal(null);
+      }
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [activeListModal]);
+
   const summary = computeExecutiveSummary(transactions, selectedPeriod);
   const periodLabel =
     selectedPeriod === 'ALL'
       ? 'Tüm Zamanlar'
       : formatMonthLabel(selectedPeriod, true);
+
+  const incomeTransactions = useMemo(() => {
+    return transactions
+      .filter(
+        (tx) =>
+          tx.type === 'Gelir' &&
+          (selectedPeriod === 'ALL' || tx.date.startsWith(selectedPeriod))
+      )
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [transactions, selectedPeriod]);
+
+  const expenseTransactions = useMemo(() => {
+    return transactions
+      .filter(
+        (tx) =>
+          tx.type === 'Gider' &&
+          (selectedPeriod === 'ALL' || tx.date.startsWith(selectedPeriod))
+      )
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [transactions, selectedPeriod]);
+
+  const modalTransactions =
+    activeListModal === 'Gelir' ? incomeTransactions : expenseTransactions;
 
   const vitalNames = summary.vitalFewCategories.map((c) => c.category);
 
@@ -143,31 +194,51 @@ export const ExecutiveParetoTab: React.FC<ExecutiveParetoTabProps> = ({
 
       {/* 4 Top KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* KPI 1: Toplam Gelir */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500">
-            Toplam Gelir (₺)
+        {/* KPI 1: Toplam Gelir (Clickable -> Opens Income Modal) */}
+        <button
+          type="button"
+          onClick={() => setActiveListModal('Gelir')}
+          className="bg-white border border-slate-200 hover:border-emerald-300 hover:shadow-sm rounded-xl p-5 text-left w-full transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/20 group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500">
+              Toplam Gelir (₺)
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#10B981] transition-colors shrink-0" />
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900 font-mono-num">
             {formatTRY(summary.totalIncome)}
           </div>
-          <div className="mt-2 text-xs text-slate-500">
-            Sabit ve ek gelir toplamı
+          <div className="mt-2 text-xs text-slate-500 flex items-center justify-between gap-2">
+            <span>Sabit ve ek gelir toplamı</span>
+            <span className="text-[#1E3A8A] font-medium group-hover:underline">
+              Listele ({incomeTransactions.length})
+            </span>
           </div>
-        </div>
+        </button>
 
-        {/* KPI 2: Toplam Gider */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500">
-            Toplam Gider (₺)
+        {/* KPI 2: Toplam Gider (Clickable -> Opens Expense Modal) */}
+        <button
+          type="button"
+          onClick={() => setActiveListModal('Gider')}
+          className="bg-white border border-slate-200 hover:border-blue-300 hover:shadow-sm rounded-xl p-5 text-left w-full transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/20 group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500">
+              Toplam Gider (₺)
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#1E3A8A] transition-colors shrink-0" />
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900 font-mono-num">
             {formatTRY(summary.totalExpense)}
           </div>
-          <div className="mt-2 text-xs text-slate-500">
-            {summary.paretoData.length} aktif gider kategorisi
+          <div className="mt-2 text-xs text-slate-500 flex items-center justify-between gap-2">
+            <span>{summary.paretoData.length} aktif gider kategorisi</span>
+            <span className="text-[#1E3A8A] font-medium group-hover:underline">
+              Listele ({expenseTransactions.length})
+            </span>
           </div>
-        </div>
+        </button>
 
         {/* KPI 3: Net Bakiye + Tasarruf Oranı % */}
         <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -416,6 +487,141 @@ export const ExecutiveParetoTab: React.FC<ExecutiveParetoTabProps> = ({
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Income / Expense Breakdown Modal */}
+      {activeListModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-4"
+          onClick={() => setActiveListModal(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tx-list-modal-title"
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-xl shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div>
+                <h3
+                  id="tx-list-modal-title"
+                  className="text-base font-semibold text-slate-900"
+                >
+                  {activeListModal === 'Gelir' ? 'Gelir Kayıtları' : 'Gider Kayıtları'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Dönem: <span className="font-medium text-slate-700">{periodLabel}</span> ·{' '}
+                  {modalTransactions.length}{' '}
+                  {activeListModal === 'Gelir' ? 'gelir işlemi' : 'gider işlemi'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveListModal(null)}
+                aria-label="Kapat"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div
+              className={`px-5 py-3 border-b flex items-center justify-between gap-4 ${
+                activeListModal === 'Gelir'
+                  ? 'bg-emerald-50/70 border-emerald-100'
+                  : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <span className="text-xs font-medium text-slate-600">
+                {activeListModal === 'Gelir'
+                  ? 'Seçili Dönem Toplam Gelir'
+                  : 'Seçili Dönem Toplam Gider'}
+              </span>
+              <span
+                className={`text-base font-bold font-mono-num ${
+                  activeListModal === 'Gelir' ? 'text-[#10B981]' : 'text-slate-900'
+                }`}
+              >
+                {activeListModal === 'Gelir' ? '+' : '-'}
+                {formatTRY(
+                  activeListModal === 'Gelir'
+                    ? summary.totalIncome
+                    : summary.totalExpense
+                )}
+              </span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto">
+              {modalTransactions.length === 0 ? (
+                <div className="py-12 px-5 text-center">
+                  <p className="text-sm font-medium text-slate-700">
+                    {activeListModal === 'Gelir'
+                      ? 'Seçili dönem için gelir kaydı bulunmamaktadır.'
+                      : 'Seçili dönem için gider kaydı bulunmamaktadır.'}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Sol panelden yeni bir kayıt ekleyebilir veya Veri Tablosu sekmesinden içe aktarabilirsiniz.
+                  </p>
+                </div>
+              ) : (
+                <table className="w-full text-xs sm:text-sm">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 sticky top-0">
+                    <tr>
+                      <th className="text-left px-5 py-2.5 font-semibold whitespace-nowrap">
+                        Tarih
+                      </th>
+                      <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">
+                        Kategori
+                      </th>
+                      <th className="text-left px-3 py-2.5 font-semibold">
+                        Açıklama
+                      </th>
+                      <th className="text-right px-5 py-2.5 font-semibold whitespace-nowrap">
+                        Tutar (₺)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {modalTransactions.map((tx) => (
+                      <tr key={tx.id} className="hover:bg-slate-50">
+                        <td className="px-5 py-3 font-mono-num text-slate-600 whitespace-nowrap">
+                          {formatDateDMY(tx.date)}
+                        </td>
+                        <td className="px-3 py-3 font-medium text-slate-800 whitespace-nowrap">
+                          {tx.category}
+                        </td>
+                        <td className="px-3 py-3 text-slate-600 break-words">
+                          {tx.description}
+                        </td>
+                        <td
+                          className={`px-5 py-3 text-right font-mono-num font-semibold whitespace-nowrap ${
+                            activeListModal === 'Gelir'
+                              ? 'text-[#10B981]'
+                              : 'text-slate-900'
+                          }`}
+                        >
+                          {activeListModal === 'Gelir' ? '+' : '-'}
+                          {formatTRY(tx.amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActiveListModal(null)}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              >
+                Kapat
+              </button>
             </div>
           </div>
         </div>

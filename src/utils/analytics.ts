@@ -74,11 +74,58 @@ const TURKISH_MONTHS = [
   'Aralık',
 ];
 
-export function formatTRY(value: number, showDecimals = false): string {
+export function roundKurus(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const rounded = Math.round((value + Number.EPSILON) * 100) / 100;
+  return Math.abs(rounded) < 0.005 ? 0 : rounded;
+}
+
+export function parseTurkishAmount(raw: string): number | null {
+  let work = raw.replace(/[₺\s]/g, '').replace(/TRY|TL/gi, '').trim();
+  if (!work) return null;
+
+  let sign = 1;
+  if (work.startsWith('-')) {
+    sign = -1;
+    work = work.slice(1).trim();
+  } else if (work.startsWith('+')) {
+    work = work.slice(1).trim();
+  }
+
+  if (!work || !/^\d[\d.,]*\d$|^\d$/.test(work)) return null;
+
+  if (work.includes(',') && work.includes('.')) {
+    if (work.lastIndexOf(',') > work.lastIndexOf('.')) {
+      work = work.replace(/\./g, '').replace(',', '.');
+    } else {
+      work = work.replace(/,/g, '');
+    }
+  } else if (work.includes(',')) {
+    const parts = work.split(',');
+    if (parts.length === 2 && parts[1].length <= 2) {
+      work = `${parts[0]}.${parts[1]}`;
+    } else {
+      work = work.replace(/,/g, '');
+    }
+  } else if (work.includes('.')) {
+    const parts = work.split('.');
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) {
+      work = work.replace(/\./g, '');
+    }
+  }
+
+  const val = Number(work);
+  if (!Number.isFinite(val)) return null;
+  return roundKurus(sign * val);
+}
+
+export function formatTRY(value: number, showDecimals = true): string {
+  const safeVal =
+    !Number.isFinite(value) || Math.abs(value) < 0.005 ? 0 : value;
   const formatted = new Intl.NumberFormat('tr-TR', {
     minimumFractionDigits: showDecimals ? 2 : 0,
     maximumFractionDigits: showDecimals ? 2 : 0,
-  }).format(Number.isFinite(value) ? value : 0);
+  }).format(safeVal);
   return `${formatted} ₺`;
 }
 
@@ -207,12 +254,15 @@ export function computeExecutiveSummary(
     }
   }
 
-  const netBalance = totalIncome - totalExpense;
+  totalIncome = roundKurus(totalIncome);
+  totalExpense = roundKurus(totalExpense);
+  const netBalance = roundKurus(totalIncome - totalExpense);
   const savingsRatePct = totalIncome > 0 ? (netBalance / totalIncome) * 100 : 0;
   const periodDays = getPeriodDayCount(periodKey, periodTx);
-  const dailyAverageExpense = totalExpense / periodDays;
+  const dailyAverageExpense = roundKurus(totalExpense / periodDays);
 
   const sortedCategories = Array.from(categoryTotals.entries())
+    .map(([category, amt]) => [category, roundKurus(amt)] as [ExpenseCategory, number])
     .filter(([, amt]) => amt > 0)
     .sort((a, b) => b[1] - a[1]);
 
@@ -221,7 +271,7 @@ export function computeExecutiveSummary(
   const paretoData: ParetoItem[] = sortedCategories.map(([category, amount]) => {
     const sharePct = totalExpense > 0 ? (amount / totalExpense) * 100 : 0;
     const prevCumPct = totalExpense > 0 ? (cumulativeAmount / totalExpense) * 100 : 0;
-    cumulativeAmount += amount;
+    cumulativeAmount = roundKurus(cumulativeAmount + amount);
     const cumulativePct = totalExpense > 0 ? (cumulativeAmount / totalExpense) * 100 : 0;
 
     // Pareto Class A ("Vital Few"): items up to and including the item that crosses 80%
@@ -500,9 +550,11 @@ export function solveOptimalBudgetLP(
   const currentMonthKey = getCurrentMonthKey();
   const currentTx = transactions.filter((tx) => tx.date.startsWith(currentMonthKey));
 
-  const currentIncome = currentTx
-    .filter((tx) => tx.type === 'Gelir')
-    .reduce((sum, tx) => sum + tx.amount, 0);
+  const currentIncome = roundKurus(
+    currentTx
+      .filter((tx) => tx.type === 'Gelir')
+      .reduce((sum, tx) => sum + tx.amount, 0)
+  );
 
   const spendMap = new Map<ExpenseCategory, number>();
   EXPENSE_CATEGORIES.forEach((cat) => spendMap.set(cat, 0));
@@ -510,15 +562,17 @@ export function solveOptimalBudgetLP(
   for (const tx of currentTx) {
     if (tx.type === 'Gider') {
       const cat = tx.category as ExpenseCategory;
-      spendMap.set(cat, (spendMap.get(cat) ?? 0) + tx.amount);
+      spendMap.set(cat, roundKurus((spendMap.get(cat) ?? 0) + tx.amount));
     }
   }
 
-  const currentTotalSpend = Array.from(spendMap.values()).reduce((s, v) => s + v, 0);
-  const currentSavings = currentIncome - currentTotalSpend;
-  const safeTargetSavings = Math.max(0, targetSavings);
-  const targetMaxSpend = currentIncome - safeTargetSavings;
-  const requiredCut = Math.max(0, currentTotalSpend - targetMaxSpend);
+  const currentTotalSpend = roundKurus(
+    Array.from(spendMap.values()).reduce((s, v) => s + v, 0)
+  );
+  const currentSavings = roundKurus(currentIncome - currentTotalSpend);
+  const safeTargetSavings = roundKurus(Math.max(0, targetSavings));
+  const targetMaxSpend = roundKurus(currentIncome - safeTargetSavings);
+  const requiredCut = roundKurus(Math.max(0, currentTotalSpend - targetMaxSpend));
 
   // Order by ascending utilityWeight (least essential / most elastic categories cut first)
   const orderedSpecs = EXPENSE_CATEGORIES.map((cat) => ({
@@ -526,14 +580,18 @@ export function solveOptimalBudgetLP(
     currentSpend: spendMap.get(cat) ?? 0,
   })).sort((a, b) => a.spec.utilityWeight - b.spec.utilityWeight);
 
-  const maxAchievableCut = orderedSpecs.reduce(
-    (sum, item) => sum + item.currentSpend * item.spec.maxCutRate,
-    0
+  const maxAchievableCut = roundKurus(
+    orderedSpecs.reduce(
+      (sum, item) => sum + item.currentSpend * item.spec.maxCutRate,
+      0
+    )
   );
-  const maxAchievableSavings = currentIncome - (currentTotalSpend - maxAchievableCut);
+  const maxAchievableSavings = roundKurus(
+    currentIncome - (currentTotalSpend - maxAchievableCut)
+  );
 
-  const isFeasible = requiredCut <= maxAchievableCut + 1e-6 && targetMaxSpend >= 0;
-  const noCutNeeded = requiredCut <= 1e-6;
+  const isFeasible = requiredCut <= maxAchievableCut + 0.005 && targetMaxSpend >= -0.005;
+  const noCutNeeded = requiredCut <= 0.005;
 
   let remainingCut = Math.min(requiredCut, maxAchievableCut);
   let totalUtilityLoss = 0;
@@ -541,9 +599,11 @@ export function solveOptimalBudgetLP(
   const allocationMap = new Map<ExpenseCategory, BudgetOptimizationRow>();
 
   for (const { spec, currentSpend } of orderedSpecs) {
-    const maxPossibleCut = currentSpend * spec.maxCutRate;
-    const cut = remainingCut > 0 ? Math.min(remainingCut, maxPossibleCut) : 0;
-    remainingCut = Math.max(0, remainingCut - cut);
+    const maxPossibleCut = roundKurus(currentSpend * spec.maxCutRate);
+    const cut = roundKurus(
+      remainingCut > 0 ? Math.min(remainingCut, maxPossibleCut) : 0
+    );
+    remainingCut = roundKurus(Math.max(0, remainingCut - cut));
     totalUtilityLoss += cut * spec.utilityWeight;
 
     allocationMap.set(spec.category, {
@@ -552,7 +612,7 @@ export function solveOptimalBudgetLP(
       maxCutRate: spec.maxCutRate,
       maxPossibleCut,
       recommendedCut: cut,
-      recommendedLimit: Math.max(0, currentSpend - cut),
+      recommendedLimit: roundKurus(Math.max(0, currentSpend - cut)),
       utilityWeight: spec.utilityWeight,
       elasticityLabel: spec.elasticityLabel,
     });
@@ -563,9 +623,9 @@ export function solveOptimalBudgetLP(
     (a, b) => b.currentSpend - a.currentSpend
   );
 
-  const achievedCut = rows.reduce((s, r) => s + r.recommendedCut, 0);
-  const totalRecommendedSpend = currentTotalSpend - achievedCut;
-  const projectedSavings = currentIncome - totalRecommendedSpend;
+  const achievedCut = roundKurus(rows.reduce((s, r) => s + r.recommendedCut, 0));
+  const totalRecommendedSpend = roundKurus(currentTotalSpend - achievedCut);
+  const projectedSavings = roundKurus(currentIncome - totalRecommendedSpend);
 
   return {
     isFeasible,

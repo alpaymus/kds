@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, FileDown, RotateCcw } from 'lucide-react';
+import { Check, RotateCcw } from 'lucide-react';
 import { QuickAddSidebar } from './components/QuickAddSidebar';
 import { ExecutiveParetoTab } from './components/ExecutiveParetoTab';
 import { AnomalyForecastTab } from './components/AnomalyForecastTab';
@@ -13,6 +13,7 @@ import {
   getAvailableMonths,
   getCurrentMonthKey,
 } from './utils/analytics';
+import { normalizeTurkishFold } from './utils/statementFilter';
 
 const STORAGE_KEY = 'kds_personal_finance_transactions_v2';
 const LEGACY_STORAGE_KEY = 'kds_personal_finance_transactions_v1';
@@ -32,8 +33,17 @@ function loadInitialTransactions(): Transaction[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed as Transaction[];
+      if (Array.isArray(parsed)) {
+        return (parsed as Transaction[]).map((tx) => {
+          if (
+            tx.type === 'Gider' &&
+            tx.category === 'Market ve Gıda' &&
+            /yesevi|univers|\buniv\b/.test(normalizeTurkishFold(tx.description))
+          ) {
+            return { ...tx, category: 'Eğitim ve Kitap' };
+          }
+          return tx;
+        });
       }
     }
 
@@ -120,6 +130,29 @@ export default function App() {
     }
   };
 
+  const handleImportTransactions = (items: Omit<Transaction, 'id'>[]) => {
+    const baseTime = Date.now();
+    const created: Transaction[] = items.map((item, idx) => ({
+      id: `tx-${baseTime}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      ...item,
+    }));
+    setTransactions((prev) => [...created, ...prev]);
+
+    if (
+      created.length > 0 &&
+      selectedPeriod !== 'ALL' &&
+      !created.some((tx) => tx.date.startsWith(selectedPeriod))
+    ) {
+      const latestImportedMonth = created
+        .map((tx) => tx.date.slice(0, 7))
+        .sort()
+        .pop();
+      if (latestImportedMonth) {
+        setSelectedPeriod(latestImportedMonth);
+      }
+    }
+  };
+
   const handleUpdateTransaction = (updated: Transaction) => {
     setTransactions((prev) =>
       prev.map((tx) => (tx.id === updated.id ? updated : tx))
@@ -128,6 +161,16 @@ export default function App() {
 
   const handleDeleteTransaction = (id: string) => {
     setTransactions((prev) => prev.filter((tx) => tx.id !== id));
+  };
+
+  const handleClearAllTransactions = () => {
+    setTransactions([]);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch {
+      // Ignore storage quota issues
+    }
   };
 
   const handleResetDemoData = () => {
@@ -153,33 +196,23 @@ export default function App() {
             <h1 className="text-base font-bold tracking-tight text-[#1E3A8A] whitespace-nowrap">
               Kişisel Finans ve Karar Destek Sistemi (KDS)
             </h1>
-            <div className="xl:hidden flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleResetDemoData}
-                title="Yeni eklenen verileri kaldırıp varsayılan test verilerine dön"
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  resetDone
-                    ? 'bg-emerald-50 text-[#10B981] border-emerald-200'
-                    : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-200'
-                }`}
-              >
-                {resetDone ? (
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>{resetDone ? 'Sıfırlandı' : 'Test Verisi'}</span>
-              </button>
-              <a
-                href="/api/presentation-pdf"
-                download="KDS_Endustri_Muhendisligi_Sunumu.pdf"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#1E3A8A] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                <FileDown className="w-3.5 h-3.5 shrink-0" />
-                <span>Sunum PDF</span>
-              </a>
-            </div>
+            <button
+              type="button"
+              onClick={handleResetDemoData}
+              title="Yeni eklenen verileri kaldırıp varsayılan test verilerine dön"
+              className={`xl:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                resetDone
+                  ? 'bg-emerald-50 text-[#10B981] border-emerald-200'
+                  : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-200'
+              }`}
+            >
+              {resetDone ? (
+                <Check className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{resetDone ? 'Sıfırlandı' : 'Test Verisi'}</span>
+            </button>
           </div>
 
           <nav
@@ -223,15 +256,6 @@ export default function App() {
               )}
               <span>{resetDone ? 'Test Verisi Yüklendi' : 'Test Verisine Dön'}</span>
             </button>
-
-            <a
-              href="/api/presentation-pdf"
-              download="KDS_Endustri_Muhendisligi_Sunumu.pdf"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <FileDown className="w-3.5 h-3.5 shrink-0" />
-              <span>Sunum PDF İndir</span>
-            </a>
           </div>
         </div>
       </header>
@@ -241,6 +265,7 @@ export default function App() {
         <div className="flex flex-col lg:flex-row gap-6 items-start">
           <QuickAddSidebar
             onAddTransaction={handleAddTransaction}
+            onImportTransactions={handleImportTransactions}
             currentIncome={currentMonthSummary.income}
             currentExpense={currentMonthSummary.expense}
             currentTransactionCount={currentMonthSummary.count}
@@ -274,8 +299,10 @@ export default function App() {
                   <DataTableTab
                     transactions={transactions}
                     availableMonths={availableMonths}
+                    onImportTransactions={handleImportTransactions}
                     onUpdateTransaction={handleUpdateTransaction}
                     onDeleteTransaction={handleDeleteTransaction}
+                    onClearAllTransactions={handleClearAllTransactions}
                     onResetDemoData={handleResetDemoData}
                   />
                 )}
